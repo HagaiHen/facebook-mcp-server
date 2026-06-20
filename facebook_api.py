@@ -7,8 +7,8 @@ class FacebookAPI:
     # Generic Graph API request method
     def _request(self, method: str, endpoint: str, params: dict[str, Any], json: dict[str, Any] = None) -> dict[str, Any]:
         url = f"{GRAPH_API_BASE_URL}/{endpoint}"
-        params["access_token"] = PAGE_ACCESS_TOKEN
-        response = requests.request(method, url, params=params, json=json)
+        headers = {"Authorization": f"Bearer {PAGE_ACCESS_TOKEN}"}
+        response = requests.request(method, url, params=params, json=json, headers=headers)
         return response.json()
 
     def post_message(self, message: str) -> dict[str, Any]:
