@@ -1,3 +1,4 @@
+import time
 from typing import Any
 from facebook_api import FacebookAPI
 
@@ -168,3 +169,101 @@ class Manager:
 
     def get_page_info(self) -> dict[str, Any]:
         return self.api.get_page_info()
+
+    def get_instagram_account(self) -> dict[str, Any]:
+        return self.api.get_instagram_account()
+
+    def get_instagram_profile(self, fields: str = "") -> dict[str, Any]:
+        return self.api.get_instagram_profile(fields or None)
+
+    def get_instagram_media(self, limit: int = 25) -> dict[str, Any]:
+        return self.api.get_instagram_media(limit)
+
+    def get_instagram_media_details(self, media_id: str) -> dict[str, Any]:
+        return self.api.get_instagram_media_details(media_id)
+
+    def create_instagram_image_container(self, image_url: str, caption: str = "", is_carousel_item: bool = False) -> dict[str, Any]:
+        return self.api.create_instagram_image_container(image_url, caption, is_carousel_item)
+
+    def create_instagram_video_container(self, video_url: str, caption: str = "", is_carousel_item: bool = False) -> dict[str, Any]:
+        return self.api.create_instagram_video_container(video_url, caption, is_carousel_item)
+
+    def create_instagram_reel_container(self, video_url: str, caption: str = "") -> dict[str, Any]:
+        return self.api.create_instagram_reel_container(video_url, caption)
+
+    def create_instagram_carousel_container(self, children: list[str], caption: str = "") -> dict[str, Any]:
+        return self.api.create_instagram_carousel_container(children, caption)
+
+    def get_instagram_container_status(self, creation_id: str) -> dict[str, Any]:
+        return self.api.get_instagram_container_status(creation_id)
+
+    def publish_instagram_container(self, creation_id: str) -> dict[str, Any]:
+        return self.api.publish_instagram_container(creation_id)
+
+    def _wait_for_instagram_container(self, creation_id: str, max_wait_seconds: int = 60) -> dict[str, Any]:
+        deadline = time.time() + max_wait_seconds
+        status = self.api.get_instagram_container_status(creation_id)
+        while status.get("status_code") not in ("FINISHED", "ERROR") and time.time() < deadline:
+            time.sleep(3)
+            status = self.api.get_instagram_container_status(creation_id)
+        return status
+
+    def _publish_ready_instagram_container(self, container: dict[str, Any], max_wait_seconds: int = 60) -> dict[str, Any]:
+        creation_id = container.get("id")
+        if not creation_id:
+            return container
+        status = self._wait_for_instagram_container(creation_id, max_wait_seconds)
+        if status.get("status_code") != "FINISHED":
+            return {"creation_id": creation_id, "status": status, "error": {"message": "Instagram container is not ready to publish."}}
+        published = self.api.publish_instagram_container(creation_id)
+        media_id = published.get("id")
+        if media_id:
+            published["media"] = self.api.get_instagram_media_details(media_id)
+        return published
+
+    def post_image_to_instagram(self, image_url: str, caption: str = "", max_wait_seconds: int = 60) -> dict[str, Any]:
+        container = self.api.create_instagram_image_container(image_url, caption)
+        return self._publish_ready_instagram_container(container, max_wait_seconds)
+
+    def post_video_to_instagram(self, video_url: str, caption: str = "", max_wait_seconds: int = 120) -> dict[str, Any]:
+        container = self.api.create_instagram_video_container(video_url, caption)
+        return self._publish_ready_instagram_container(container, max_wait_seconds)
+
+    def post_reel_to_instagram(self, video_url: str, caption: str = "", max_wait_seconds: int = 120) -> dict[str, Any]:
+        container = self.api.create_instagram_reel_container(video_url, caption)
+        return self._publish_ready_instagram_container(container, max_wait_seconds)
+
+    def get_instagram_media_comments(self, media_id: str, limit: int = 25) -> dict[str, Any]:
+        return self.api.get_instagram_media_comments(media_id, limit)
+
+    def comment_on_instagram_media(self, media_id: str, message: str) -> dict[str, Any]:
+        return self.api.comment_on_instagram_media(media_id, message)
+
+    def reply_to_instagram_comment(self, comment_id: str, message: str) -> dict[str, Any]:
+        return self.api.reply_to_instagram_comment(comment_id, message)
+
+    def get_instagram_comment_replies(self, comment_id: str, limit: int = 25) -> dict[str, Any]:
+        return self.api.get_instagram_comment_replies(comment_id, limit)
+
+    def hide_instagram_comment(self, comment_id: str) -> dict[str, Any]:
+        return self.api.hide_instagram_comment(comment_id)
+
+    def unhide_instagram_comment(self, comment_id: str) -> dict[str, Any]:
+        return self.api.unhide_instagram_comment(comment_id)
+
+    def delete_instagram_comment(self, comment_id: str) -> dict[str, Any]:
+        return self.api.delete_instagram_comment(comment_id)
+
+    def get_instagram_media_insights(self, media_id: str, metrics: list[str] = None) -> dict[str, Any]:
+        metrics = metrics or ["impressions", "reach", "saved", "engagement"]
+        return self.api.get_instagram_media_insights(media_id, metrics)
+
+    def get_instagram_account_insights(
+        self,
+        metrics: list[str] = None,
+        period: str = "day",
+        since: int | None = None,
+        until: int | None = None,
+    ) -> dict[str, Any]:
+        metrics = metrics or ["impressions", "reach", "profile_views"]
+        return self.api.get_instagram_account_insights(metrics, period, since, until)

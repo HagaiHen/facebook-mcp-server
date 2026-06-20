@@ -304,3 +304,139 @@ def get_page_info() -> dict[str, Any]:
     """Get extended information about the Facebook Page."""
     return manager.get_page_info()
 
+
+@mcp.tool()
+def get_instagram_account() -> dict[str, Any]:
+    """Get the Instagram professional account linked to the configured Facebook Page."""
+    return manager.get_instagram_account()
+
+
+@mcp.tool()
+def get_instagram_profile(fields: str = "") -> dict[str, Any]:
+    """Get profile metadata for the linked Instagram professional account."""
+    return manager.get_instagram_profile(fields)
+
+
+@mcp.tool()
+def get_instagram_media(limit: int = 25) -> dict[str, Any]:
+    """List recent Instagram media for the linked professional account."""
+    return manager.get_instagram_media(limit)
+
+
+@mcp.tool()
+def get_instagram_media_details(media_id: str) -> dict[str, Any]:
+    """Get details for one Instagram media object."""
+    return manager.get_instagram_media_details(media_id)
+
+
+@mcp.tool()
+def create_instagram_image_container(image_url: str, caption: str = "", is_carousel_item: bool = False) -> dict[str, Any]:
+    """Create an unpublished Instagram image media container from a public image URL."""
+    return manager.create_instagram_image_container(image_url, caption, is_carousel_item)
+
+
+@mcp.tool()
+def create_instagram_video_container(video_url: str, caption: str = "", is_carousel_item: bool = False) -> dict[str, Any]:
+    """Create an unpublished Instagram video media container from a public video URL."""
+    return manager.create_instagram_video_container(video_url, caption, is_carousel_item)
+
+
+@mcp.tool()
+def create_instagram_reel_container(video_url: str, caption: str = "") -> dict[str, Any]:
+    """Create an unpublished Instagram Reel container from a public video URL."""
+    return manager.create_instagram_reel_container(video_url, caption)
+
+
+@mcp.tool()
+def create_instagram_carousel_container(children: list[str], caption: str = "") -> dict[str, Any]:
+    """Create an unpublished Instagram carousel container from child container IDs."""
+    return manager.create_instagram_carousel_container(children, caption)
+
+
+@mcp.tool()
+def get_instagram_container_status(creation_id: str) -> dict[str, Any]:
+    """Get the processing status for an Instagram media container."""
+    return manager.get_instagram_container_status(creation_id)
+
+
+@mcp.tool()
+def publish_instagram_container(creation_id: str) -> dict[str, Any]:
+    """Publish a finished Instagram media container."""
+    return manager.publish_instagram_container(creation_id)
+
+
+@mcp.tool()
+def post_image_to_instagram(image_url: str, caption: str = "", max_wait_seconds: int = 60) -> dict[str, Any]:
+    """Create and publish an Instagram image post from a public image URL."""
+    return manager.post_image_to_instagram(image_url, caption, max_wait_seconds)
+
+
+@mcp.tool()
+def post_video_to_instagram(video_url: str, caption: str = "", max_wait_seconds: int = 120) -> dict[str, Any]:
+    """Create and publish an Instagram video post from a public video URL."""
+    return manager.post_video_to_instagram(video_url, caption, max_wait_seconds)
+
+
+@mcp.tool()
+def post_reel_to_instagram(video_url: str, caption: str = "", max_wait_seconds: int = 120) -> dict[str, Any]:
+    """Create and publish an Instagram Reel from a public video URL."""
+    return manager.post_reel_to_instagram(video_url, caption, max_wait_seconds)
+
+
+@mcp.tool()
+def get_instagram_media_comments(media_id: str, limit: int = 25) -> dict[str, Any]:
+    """List comments on an Instagram media object."""
+    return manager.get_instagram_media_comments(media_id, limit)
+
+
+@mcp.tool()
+def comment_on_instagram_media(media_id: str, message: str) -> dict[str, Any]:
+    """Create a comment on an Instagram media object."""
+    return manager.comment_on_instagram_media(media_id, message)
+
+
+@mcp.tool()
+def reply_to_instagram_comment(comment_id: str, message: str) -> dict[str, Any]:
+    """Reply to an Instagram comment."""
+    return manager.reply_to_instagram_comment(comment_id, message)
+
+
+@mcp.tool()
+def get_instagram_comment_replies(comment_id: str, limit: int = 25) -> dict[str, Any]:
+    """List replies to an Instagram comment."""
+    return manager.get_instagram_comment_replies(comment_id, limit)
+
+
+@mcp.tool()
+def hide_instagram_comment(comment_id: str) -> dict[str, Any]:
+    """Hide an Instagram comment."""
+    return manager.hide_instagram_comment(comment_id)
+
+
+@mcp.tool()
+def unhide_instagram_comment(comment_id: str) -> dict[str, Any]:
+    """Unhide an Instagram comment."""
+    return manager.unhide_instagram_comment(comment_id)
+
+
+@mcp.tool()
+def delete_instagram_comment(comment_id: str) -> dict[str, Any]:
+    """Delete an Instagram comment."""
+    return manager.delete_instagram_comment(comment_id)
+
+
+@mcp.tool()
+def get_instagram_media_insights(media_id: str, metrics: list[str]) -> dict[str, Any]:
+    """Get insights for an Instagram media object."""
+    return manager.get_instagram_media_insights(media_id, metrics)
+
+
+@mcp.tool()
+def get_instagram_account_insights(
+    metrics: list[str],
+    period: str = "day",
+    since: int | None = None,
+    until: int | None = None,
+) -> dict[str, Any]:
+    """Get insights for the linked Instagram professional account."""
+    return manager.get_instagram_account_insights(metrics, period, since, until)
