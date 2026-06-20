@@ -218,12 +218,26 @@ def post_image_to_facebook(image_url: str, caption: str) -> dict[str, Any]:
     return manager.post_image_to_facebook(image_url, caption)
 
 @mcp.tool()
-def send_dm_to_user(user_id: str, message: str) -> dict[str, Any]:
-    """Send a direct message to a user.
-    Input: user_id (str), message (str)
+def send_dm_to_user(user_id: str, message: str, messaging_type: str = "RESPONSE", message_tag: str | None = None) -> dict[str, Any]:
+    """Send a direct message to a user via the Messenger Send API.
+
+    POLICY WARNING — sending outside Meta's rules can get the Page messaging-restricted
+    or banned:
+    - messaging_type "RESPONSE" (default) is only valid within 24 hours of the user's
+      last message to the Page. Use it to reply, not to initiate contact.
+    - To message outside the 24h window, set messaging_type="MESSAGE_TAG" and a valid
+      message_tag. As of 2026-04-27 the only tag that still works is "HUMAN_AGENT"
+      (allows a human reply up to 7 days); "CONFIRMED_EVENT_UPDATE", "ACCOUNT_UPDATE",
+      and "POST_PURCHASE_UPDATE" now return error 100.
+    - Bulk or unsolicited DMs violate the Messenger Platform policy and risk a ban.
+
+    Values are validated against a deny-by-default allowlist: invalid messaging_type or
+    message_tag combinations raise an error before any request is sent.
+
+    Input: user_id (str), message (str), messaging_type (str), message_tag (str | None)
     Output: dict of result from Messenger API
     """
-    return manager.send_dm_to_user(user_id, message)
+    return manager.send_dm_to_user(user_id, message, messaging_type, message_tag)
 
 @mcp.tool()
 def update_post(post_id: str, new_message: str) -> dict[str, Any]:
