@@ -16,6 +16,12 @@ PROACTIVE_COOLDOWN = 60.0  # seconds to wait before the next call when near the 
 # Graph API throttling error codes: 4 (app), 17 (user), 32 (Pages API), 613 (custom).
 THROTTLE_CODES = {4, 17, 32, 613}
 
+# Messenger Send API policy allowlists (deny-by-default). Keep in sync with Meta's
+# policy: as of 2026-04-27 only HUMAN_AGENT remains a valid message tag; the others
+# (CONFIRMED_EVENT_UPDATE, ACCOUNT_UPDATE, POST_PURCHASE_UPDATE) now return error 100.
+ALLOWED_MESSAGING_TYPES = {"RESPONSE", "UPDATE", "MESSAGE_TAG"}
+ALLOWED_MESSAGE_TAGS = {"HUMAN_AGENT"}
+
 
 class FacebookAPI:
     def __init__(self) -> None:
@@ -147,12 +153,24 @@ class FacebookAPI:
         }
         return self._request("POST", f"{PAGE_ID}/photos", params)
     
-    def send_dm_to_user(self, user_id: str, message: str) -> dict[str, Any]:
-        payload = {
+    def send_dm_to_user(self, user_id: str, message: str, messaging_type: str = "RESPONSE", message_tag: str | None = None) -> dict[str, Any]:
+        # Deny-by-default policy gate: never let a caller message a user outside the
+        # consent window with a type/tag Meta's policy doesn't allow.
+        if messaging_type not in ALLOWED_MESSAGING_TYPES:
+            raise ValueError(f"messaging_type {messaging_type!r} not allowed; use one of {sorted(ALLOWED_MESSAGING_TYPES)}")
+        if messaging_type == "MESSAGE_TAG":
+            if message_tag not in ALLOWED_MESSAGE_TAGS:
+                raise ValueError(f"message_tag {message_tag!r} not allowed; use one of {sorted(ALLOWED_MESSAGE_TAGS)}")
+        elif message_tag is not None:
+            raise ValueError("message_tag is only valid with messaging_type='MESSAGE_TAG'")
+
+        payload: dict[str, Any] = {
             "recipient": {"id": user_id},
             "message": {"text": message},
-            "messaging_type": "RESPONSE"
+            "messaging_type": messaging_type,
         }
+        if message_tag:
+            payload["tag"] = message_tag
         return self._request("POST", "me/messages", {}, json=payload)
     
     def update_post(self, post_id: str, new_message: str) -> dict[str, Any]:
