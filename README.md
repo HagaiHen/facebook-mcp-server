@@ -46,7 +46,7 @@ This MCP provides a suite of AI-callable tools that connect directly to a Facebo
 | `get_post_reactions_like_total`  | Get total number of 'Like' reactions.                               |
 | `get_post_top_commenters`        | Get the top commenters on a post.                                   |
 | `post_image_to_facebook`         | Post an image with a caption to the Facebook page.                  |
-| `send_dm_to_user`                | Send a direct message to a user.                                    |
+| `send_dm_to_user`                | Send a direct message to a user (policy-aware `messaging_type`/`message_tag`). |
 | `update_post`                    | Updates an existing post's message.                                 |
 | `schedule_post`                  | Schedule a post for future publication.                     |
 | `get_page_fan_count`             | Retrieve the total number of Page fans.                     |
@@ -59,6 +59,15 @@ This MCP provides a suite of AI-callable tools that connect directly to a Facebo
 | `get_post_permalink`             | Get the permalink URL of a post.                            |
 | `get_scheduled_posts`            | List all scheduled (unpublished) posts on the Page.         |
 | `get_page_info`                  | Get extended Page details (name, about, category, website). |
+
+---
+
+## 🛡️ Reliability & Account Safety
+
+The server is built to keep your Page within Meta's limits and policies so it doesn't get throttled or restricted:
+
+- **Rate-limit aware.** Requests are sent with the access token in the `Authorization` header (never in the URL). The client reads Graph API usage headers (`X-Business-Use-Case-Usage` / `X-App-Usage`), **proactively slows down before hitting the limit**, retries throttled/transient errors with backoff, and honors Meta's reported `estimated_time_to_regain_access` so it never hammers the API while blocked.
+- **Messenger policy guard.** `send_dm_to_user` validates `messaging_type` (`RESPONSE`/`UPDATE`/`MESSAGE_TAG`) and `message_tag` against a deny-by-default allowlist. `RESPONSE` is only valid within the 24-hour window; to message outside it the only currently-valid tag is `HUMAN_AGENT` (7-day window). Invalid combinations are rejected before any request is sent.
 
 ---
 
