@@ -1,14 +1,66 @@
-import requests
+import mimetypes
+from pathlib import Path
 from typing import Any
-from config import GRAPH_API_BASE_URL, PAGE_ID, PAGE_ACCESS_TOKEN
+from urllib.parse import urlparse
+from urllib.request import url2pathname
+
+import requests
+
+from config import GRAPH_API_BASE_URL, PAGE_ACCESS_TOKEN, PAGE_ID
+
+
+def _is_remote_http_url(value: str) -> bool:
+    parsed = urlparse(value)
+    return parsed.scheme.lower() in ("http", "https") and bool(parsed.netloc)
+
+
+def _resolve_local_image_path(value: str) -> Path:
+    parsed = urlparse(value)
+    scheme = parsed.scheme.lower()
+    if scheme in ("http", "https"):
+        raise ValueError(f"Invalid remote image URL: {value!r}")
+    if scheme == "file":
+        raw_path = parsed.path
+        if parsed.netloc and parsed.netloc.lower() != "localhost":
+            raw_path = f"//{parsed.netloc}{raw_path}"
+        local_str = url2pathname(raw_path)
+    elif len(scheme) > 1:
+        raise ValueError(f"Unsupported image_url scheme: {parsed.scheme!r}")
+    else:
+        local_str = value
+
+    path = Path(local_str).expanduser()
+    if not path.exists():
+        raise FileNotFoundError(f"Local image file not found: {path}")
+    if not path.is_file():
+        raise ValueError(f"Local image path is not a file: {path}")
+    return path
 
 
 class FacebookAPI:
     # Generic Graph API request method
-    def _request(self, method: str, endpoint: str, params: dict[str, Any], json: dict[str, Any] = None) -> dict[str, Any]:
+    def _request(
+        self,
+        method: str,
+        endpoint: str,
+        params: dict[str, Any] | None = None,
+        json: dict[str, Any] | None = None,
+        data: dict[str, Any] | None = None,
+        files: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
         url = f"{GRAPH_API_BASE_URL}/{endpoint}"
-        params["access_token"] = PAGE_ACCESS_TOKEN
-        response = requests.request(method, url, params=params, json=json)
+        req_params = dict(params) if params else {}
+        if files is not None:
+            req_data = dict(data) if data else {}
+            req_data["access_token"] = PAGE_ACCESS_TOKEN
+            response = requests.request(
+                method, url, params=req_params or None, data=req_data, files=files
+            )
+        else:
+            req_params["access_token"] = PAGE_ACCESS_TOKEN
+            response = requests.request(
+                method, url, params=req_params, json=json, data=data
+            )
         return response.json()
 
     def post_message(self, message: str) -> dict[str, Any]:
@@ -45,11 +97,26 @@ class FacebookAPI:
         return self.get_insights(post_id, metric_str, period)
 
     def post_image_to_facebook(self, image_url: str, caption: str) -> dict[str, Any]:
-        params = {
-            "url": image_url,
-            "caption": caption
-        }
-        return self._request("POST", f"{PAGE_ID}/photos", params)
+        target = (image_url or "").strip()
+        if not target:
+            raise ValueError("image_url must be a non-empty HTTP(S) URL or local file path")
+
+        if _is_remote_http_url(target):
+            return self._request(
+                "POST",
+                f"{PAGE_ID}/photos",
+                {"url": target, "caption": caption},
+            )
+
+        local_path = _resolve_local_image_path(target)
+        mime_type = mimetypes.guess_type(local_path.name)[0] or "application/octet-stream"
+        with local_path.open("rb") as fh:
+            return self._request(
+                "POST",
+                f"{PAGE_ID}/photos",
+                data={"caption": caption},
+                files={"source": (local_path.name, fh, mime_type)},
+            )
     
     def send_dm_to_user(self, user_id: str, message: str) -> dict[str, Any]:
         payload = {

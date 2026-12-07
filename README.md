@@ -45,7 +45,7 @@ This MCP provides a suite of AI-callable tools that connect directly to a Facebo
 | `get_post_clicks`                | Get number of clicks on the post.                                   |
 | `get_post_reactions_like_total`  | Get total number of 'Like' reactions.                               |
 | `get_post_top_commenters`        | Get the top commenters on a post.                                   |
-| `post_image_to_facebook`         | Post an image with a caption to the Facebook page.                  |
+| `post_image_to_facebook`         | Post an image (remote HTTP(S) URL or local file path) with a caption to the Facebook page. |
 | `send_dm_to_user`                | Send a direct message to a user.                                    |
 | `update_post`                    | Updates an existing post's message.                                 |
 | `schedule_post`                  | Schedule a post for future publication.                     |

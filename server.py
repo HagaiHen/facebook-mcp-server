@@ -212,7 +212,7 @@ def get_post_top_commenters(post_id: str) -> list[dict[str, Any]]:
 @mcp.tool()
 def post_image_to_facebook(image_url: str, caption: str) -> dict[str, Any]:
     """Post an image with a caption to the Facebook page.
-    Input: image_url (str), caption (str)
+    Input: image_url (str) — public HTTP(S) image URL or local image file path (or file:// URI), caption (str)
     Output: dict of post result
     """
     return manager.post_image_to_facebook(image_url, caption)
