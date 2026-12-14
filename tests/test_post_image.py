@@ -16,9 +16,18 @@ class TestPostImageToFacebook(unittest.TestCase):
     def setUp(self) -> None:
         self.api = FacebookAPI()
         self.tmp = tempfile.TemporaryDirectory()
-        self.tmp_dir = Path(self.tmp.name)
+        self.root_dir = Path(self.tmp.name)
+        self.upload_dir = self.root_dir / "uploads"
+        self.upload_dir.mkdir()
+        self.outside_dir = self.root_dir / "outside"
+        self.outside_dir.mkdir()
+        self._env_patch = patch.dict(
+            os.environ, {"FACEBOOK_UPLOAD_DIR": str(self.upload_dir)}, clear=False
+        )
+        self._env_patch.start()
 
     def tearDown(self) -> None:
+        self._env_patch.stop()
         self.tmp.cleanup()
 
     def _mock_response(self, payload: dict) -> MagicMock:
@@ -27,12 +36,13 @@ class TestPostImageToFacebook(unittest.TestCase):
         return resp
 
     @patch("facebook_api.requests.request")
-    def test_posts_remote_https_url_via_url_param(self, mock_req: MagicMock) -> None:
+    def test_posts_remote_https_url_even_when_upload_dir_unset(self, mock_req: MagicMock) -> None:
         mock_req.return_value = self._mock_response({"id": "photo_1", "post_id": "123_1"})
 
-        result = self.api.post_image_to_facebook(
-            "https://example.com/poster.png", "Remote caption"
-        )
+        with patch.dict(os.environ, {"FACEBOOK_UPLOAD_DIR": ""}, clear=False):
+            result = self.api.post_image_to_facebook(
+                "https://example.com/poster.png", "Remote caption"
+            )
 
         self.assertEqual(result, {"id": "photo_1", "post_id": "123_1"})
         mock_req.assert_called_once()
@@ -58,7 +68,9 @@ class TestPostImageToFacebook(unittest.TestCase):
     @patch("facebook_api.requests.request")
     def test_uploads_local_png_file_via_multipart_source(self, mock_req: MagicMock) -> None:
         png_bytes = b"\x89PNG\r\n\x1a\nfake-png-content"
-        img_path = self.tmp_dir / "poster_vi_16x9.png"
+        nested = self.upload_dir / "nested"
+        nested.mkdir()
+        img_path = nested / "poster_vi_16x9.png"
         img_path.write_bytes(png_bytes)
 
         captured: dict = {}
@@ -93,48 +105,190 @@ class TestPostImageToFacebook(unittest.TestCase):
         self.assertFalse(captured["params"] and "url" in captured["params"])
 
     @patch("facebook_api.requests.request")
-    def test_uploads_local_jpeg_with_spaces_via_file_uri(self, mock_req: MagicMock) -> None:
+    def test_uploads_allowed_image_extensions_with_exact_mime(self, mock_req: MagicMock) -> None:
+        cases = [
+            ("photo.jpg", "image/jpeg"),
+            ("photo.JPEG", "image/jpeg"),
+            ("photo.png", "image/png"),
+            ("anim.gif", "image/gif"),
+            ("bitmap.bmp", "image/bmp"),
+            ("scan.tiff", "image/tiff"),
+            ("modern.webp", "image/webp"),
+        ]
+        for filename, expected_mime in cases:
+            with self.subTest(filename=filename):
+                img_path = self.upload_dir / filename
+                img_path.write_bytes(b"img-data")
+                captured: dict = {}
+
+                def fake_request(method, url, **kwargs):
+                    captured["mime"] = kwargs["files"]["source"][2]
+                    return self._mock_response({"id": "ok"})
+
+                mock_req.side_effect = fake_request
+                self.api.post_image_to_facebook(str(img_path), "Cap")
+                self.assertEqual(captured["mime"], expected_mime)
+
+    @patch("facebook_api.requests.request")
+    def test_uploads_local_jpeg_via_file_uri_and_localhost_uri(self, mock_req: MagicMock) -> None:
         jpg_bytes = b"\xff\xd8\xff\xe0fake-jpeg-data"
-        img_path = self.tmp_dir / "my poster 16x9.jpg"
+        img_path = self.upload_dir / "my poster 16x9.jpg"
         img_path.write_bytes(jpg_bytes)
 
-        captured: dict = {}
+        uris = [
+            img_path.as_uri(),
+            img_path.as_uri().replace("file:///", "file://localhost/", 1),
+        ]
+        for uri in uris:
+            with self.subTest(uri=uri):
+                captured: dict = {}
 
-        def fake_request(method, url, **kwargs):
-            source = kwargs["files"]["source"]
-            captured["filename"] = source[0]
-            captured["content"] = source[1].read()
-            captured["mime"] = source[2]
-            return self._mock_response({"id": "photo_uri_1"})
+                def fake_request(method, url, **kwargs):
+                    source = kwargs["files"]["source"]
+                    captured["filename"] = source[0]
+                    captured["content"] = source[1].read()
+                    captured["mime"] = source[2]
+                    return self._mock_response({"id": "photo_uri_1"})
 
-        mock_req.side_effect = fake_request
-
-        result = self.api.post_image_to_facebook(img_path.as_uri(), "From file URI")
-
-        self.assertEqual(result, {"id": "photo_uri_1"})
-        self.assertEqual(captured["filename"], "my poster 16x9.jpg")
-        self.assertEqual(captured["mime"], "image/jpeg")
-        self.assertEqual(captured["content"], jpg_bytes)
-
-    @patch("facebook_api.requests.request")
-    def test_uploads_unknown_extension_with_octet_stream_mime(self, mock_req: MagicMock) -> None:
-        img_path = self.tmp_dir / "raw_image.unknownext"
-        img_path.write_bytes(b"raw-bytes")
-
-        captured: dict = {}
-
-        def fake_request(method, url, **kwargs):
-            captured["mime"] = kwargs["files"]["source"][2]
-            return self._mock_response({"id": "photo_raw_1"})
-
-        mock_req.side_effect = fake_request
-
-        self.api.post_image_to_facebook(str(img_path), "Raw")
-        self.assertEqual(captured["mime"], "application/octet-stream")
+                mock_req.side_effect = fake_request
+                result = self.api.post_image_to_facebook(uri, "From file URI")
+                self.assertEqual(result, {"id": "photo_uri_1"})
+                self.assertEqual(captured["filename"], "my poster 16x9.jpg")
+                self.assertEqual(captured["mime"], "image/jpeg")
+                self.assertEqual(captured["content"], jpg_bytes)
 
     @patch("facebook_api.requests.request")
-    def test_raises_file_not_found_for_missing_local_path(self, mock_req: MagicMock) -> None:
-        missing = self.tmp_dir / "does_not_exist.png"
+    def test_rejects_disallowed_file_extensions_without_opening(self, mock_req: MagicMock) -> None:
+        for name in ("secret.env", "notes.txt", "raw.unknownext", "vector.svg", "no_extension"):
+            with self.subTest(name=name):
+                bad_path = self.upload_dir / name
+                bad_path.write_bytes(b"sensitive-data")
+                with patch.object(Path, "open", side_effect=AssertionError("must not open")):
+                    with self.assertRaises(ValueError):
+                        self.api.post_image_to_facebook(str(bad_path), "Bad ext")
+
+        mock_req.assert_not_called()
+
+    @patch("facebook_api.requests.request")
+    def test_rejects_oversized_and_empty_files_before_opening(self, mock_req: MagicMock) -> None:
+        oversized = self.upload_dir / "huge.png"
+        oversized.write_bytes(b"x" * 2048)
+        empty = self.upload_dir / "empty.png"
+        empty.write_bytes(b"")
+
+        with patch.object(facebook_api, "MAX_IMAGE_SIZE_BYTES", 1024):
+            with patch.object(Path, "open", side_effect=AssertionError("must not open oversized")):
+                with self.assertRaises(ValueError):
+                    self.api.post_image_to_facebook(str(oversized), "Too big")
+
+        with patch.object(Path, "open", side_effect=AssertionError("must not open empty")):
+            with self.assertRaises(ValueError):
+                self.api.post_image_to_facebook(str(empty), "Empty")
+
+        mock_req.assert_not_called()
+
+    @patch("facebook_api.requests.request")
+    def test_disables_local_upload_when_env_var_unset_or_invalid(self, mock_req: MagicMock) -> None:
+        img_path = self.upload_dir / "poster.png"
+        img_path.write_bytes(b"png-bytes")
+
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("FACEBOOK_UPLOAD_DIR", None)
+            with self.assertRaises(ValueError):
+                self.api.post_image_to_facebook(str(img_path), "Unset env")
+
+        for bad_dir in ("", "   ", str(self.root_dir / "missing_dir"), str(img_path)):
+            with self.subTest(bad_dir=bad_dir):
+                with patch.dict(os.environ, {"FACEBOOK_UPLOAD_DIR": bad_dir}, clear=False):
+                    with self.assertRaises(ValueError):
+                        self.api.post_image_to_facebook(str(img_path), "Bad dir")
+
+        mock_req.assert_not_called()
+
+    @patch("facebook_api.requests.request")
+    def test_rejects_paths_outside_allowed_upload_dir_and_traversal(self, mock_req: MagicMock) -> None:
+        outside_img = self.outside_dir / "secret.png"
+        outside_img.write_bytes(b"outside-bytes")
+
+        sibling_prefix_dir = self.root_dir / "uploads_evil"
+        sibling_prefix_dir.mkdir()
+        sibling_img = sibling_prefix_dir / "trick.png"
+        sibling_img.write_bytes(b"sibling-bytes")
+
+        traversal = str(self.upload_dir / ".." / "outside" / "secret.png")
+        missing_outside = str(self.outside_dir / "does_not_exist.png")
+
+        for bad_path in (str(outside_img), str(sibling_img), traversal, missing_outside):
+            with self.subTest(bad_path=bad_path):
+                with self.assertRaises(ValueError):
+                    self.api.post_image_to_facebook(bad_path, "Escape")
+
+        mock_req.assert_not_called()
+
+    @patch("facebook_api.requests.request")
+    def test_rejects_symlink_escaping_upload_dir_or_disallowed_target(
+        self, mock_req: MagicMock
+    ) -> None:
+        outside_img = self.outside_dir / "secret.png"
+        outside_img.write_bytes(b"outside-secret")
+        escape_link = self.upload_dir / "escape.png"
+
+        inside_secret = self.upload_dir / "credentials.env"
+        inside_secret.write_bytes(b"TOKEN=secret")
+        disguised_link = self.upload_dir / "disguised.png"
+
+        try:
+            escape_link.symlink_to(outside_img)
+            disguised_link.symlink_to(inside_secret)
+            symlinks_supported = True
+        except (OSError, NotImplementedError):
+            symlinks_supported = False
+
+        if symlinks_supported:
+            with self.assertRaises(ValueError):
+                self.api.post_image_to_facebook(str(escape_link), "Symlink escape")
+            with self.assertRaises(ValueError):
+                self.api.post_image_to_facebook(str(disguised_link), "Disguised symlink")
+        else:
+            # Verify symlink resolution enforcement deterministically even on OS configs without symlink privilege.
+            fake_link = self.upload_dir / "simulated_link.png"
+            fake_link.write_bytes(b"placeholder")
+            real_resolve = Path.resolve
+
+            def fake_resolve(path_self: Path, strict: bool = False) -> Path:
+                if path_self.name == "simulated_link.png":
+                    return real_resolve(outside_img, strict=strict)
+                return real_resolve(path_self, strict=strict)
+
+            with patch.object(Path, "resolve", fake_resolve):
+                with self.assertRaises(ValueError):
+                    self.api.post_image_to_facebook(str(fake_link), "Simulated symlink escape")
+
+        mock_req.assert_not_called()
+
+    @patch("facebook_api.requests.request")
+    def test_rejects_non_localhost_file_uris_and_unc_network_paths(
+        self, mock_req: MagicMock
+    ) -> None:
+        bad_targets = [
+            "file://fileserver/share/poster.png",
+            "file://127.0.0.1/share/poster.png",
+            "file:////fileserver/share/poster.png",
+            r"\\fileserver\share\poster.png",
+            "//fileserver/share/poster.png",
+        ]
+        for bad in bad_targets:
+            with self.subTest(bad=bad):
+                with self.assertRaises(ValueError):
+                    self.api.post_image_to_facebook(bad, "Network path")
+
+        mock_req.assert_not_called()
+
+    @patch("facebook_api.requests.request")
+    def test_raises_file_not_found_for_missing_path_inside_upload_dir(
+        self, mock_req: MagicMock
+    ) -> None:
+        missing = self.upload_dir / "does_not_exist.png"
 
         with self.assertRaises(FileNotFoundError):
             self.api.post_image_to_facebook(str(missing), "Missing")
@@ -144,12 +298,14 @@ class TestPostImageToFacebook(unittest.TestCase):
     @patch("facebook_api.requests.request")
     def test_raises_value_error_for_directory_path(self, mock_req: MagicMock) -> None:
         with self.assertRaises(ValueError):
-            self.api.post_image_to_facebook(str(self.tmp_dir), "Directory")
+            self.api.post_image_to_facebook(str(self.upload_dir), "Directory")
 
         mock_req.assert_not_called()
 
     @patch("facebook_api.requests.request")
-    def test_raises_value_error_for_empty_or_whitespace_image_url(self, mock_req: MagicMock) -> None:
+    def test_raises_value_error_for_empty_or_whitespace_image_url(
+        self, mock_req: MagicMock
+    ) -> None:
         for bad in ("", "   "):
             with self.assertRaises(ValueError):
                 self.api.post_image_to_facebook(bad, "Empty")
@@ -182,7 +338,7 @@ class TestPostImageToFacebook(unittest.TestCase):
 
     @patch("facebook_api.requests.request")
     def test_manager_delegates_local_image_upload(self, mock_req: MagicMock) -> None:
-        img_path = self.tmp_dir / "manager_test.png"
+        img_path = self.upload_dir / "manager_test.png"
         img_path.write_bytes(b"\x89PNG\r\n\x1a\nok")
 
         def fake_request(method, url, **kwargs):
@@ -198,7 +354,7 @@ class TestPostImageToFacebook(unittest.TestCase):
     def test_server_tool_delegates_local_image_upload(self, mock_req: MagicMock) -> None:
         import server
 
-        img_path = self.tmp_dir / "server_test.png"
+        img_path = self.upload_dir / "server_test.png"
         img_path.write_bytes(b"\x89PNG\r\n\x1a\nok")
 
         def fake_request(method, url, **kwargs):
